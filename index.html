@@ -1,0 +1,360 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AApt AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#212121;color:#eee;font-family:Arial,sans-serif;height:100vh;overflow:hidden}
+.app{display:flex;height:100vh}
+.sidebar{width:260px;background:#171717;padding:18px;display:flex;flex-direction:column}
+.logo{font-size:27px;font-weight:bold;margin:12px 5px 25px}
+.logo span{color:#76b900}
+button{cursor:pointer}
+.new{background:#292929;color:white;border:1px solid #444;padding:13px;border-radius:9px;text-align:left}
+.history-title{font-size:12px;color:#888;margin:25px 5px 10px}
+.history{flex:1;overflow:auto}
+.history div{padding:12px;border-radius:8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history div:hover{background:#303030}
+.profile{border-top:1px solid #333;padding:17px 5px;font-size:14px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:60px;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:space-between;padding:0 22px}
+.status{font-size:12px;color:#76b900}
+.chat{flex:1;overflow:auto;padding:20px 15px 140px}
+.welcome{text-align:center;margin:15vh auto}
+.welcome h1{font-size:36px}
+.welcome span{color:#76b900}
+.welcome p{color:#999}
+.message{max-width:760px;margin:22px auto;display:flex;gap:14px;line-height:1.7}
+.avatar{width:32px;height:32px;min-width:32px;border-radius:50%;background:#343434;display:grid;place-items:center;font-weight:bold}
+.aiavatar{background:#76b900;color:#111}
+.content{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.content img{max-width:100%;max-height:300px;border-radius:10px}
+.copy{background:transparent;color:#aaa;border:1px solid #444;padding:5px 10px;border-radius:6px;margin-top:8px}
+.bottom{padding:15px}
+.inputbox{max-width:800px;margin:auto;background:#303030;border:1px solid #444;border-radius:18px;padding:12px}
+textarea{width:100%;resize:none;min-height:45px;max-height:130px;background:transparent;color:white;border:0;outline:0;font-size:15px;padding:8px;font-family:inherit}
+.actions{display:flex;justify-content:space-between;align-items:center}
+.imagebtn{background:transparent;color:white;border:1px solid #555;padding:9px;border-radius:8px}
+.send{background:#76b900;color:black;border:0;padding:11px 20px;border-radius:9px;font-weight:bold}
+.send:disabled{opacity:.5}
+.note{text-align:center;color:#777;font-size:11px;margin-top:10px}
+.preview{display:none;padding:5px}
+.preview img{width:65px;height:65px;object-fit:cover;border-radius:8px}
+.mobile{display:none;background:none;color:white;border:0;font-size:22px}
+@media(max-width:700px){
+.sidebar{display:none;position:absolute;z-index:5;height:100%}
+.sidebar.open{display:flex}
+.mobile{display:inline-block}
+.welcome h1{font-size:27px}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+<aside class="sidebar" id="sidebar">
+<div class="logo">AApt<span> AI</span></div>
+<button class="new" onclick="newChat()">＋ New Chat</button>
+<div class="history-title">CHAT HISTORY</div>
+<div class="history" id="history"></div>
+<div class="profile">⚡ AApt AI<br><small style="color:#888">Powered by NVIDIA Kimi</small></div>
+</aside>
+
+<main class="main">
+<div class="top">
+<div>
+<button class="mobile" onclick="toggleSidebar()">☰</button>
+<span>AApt AI ▾</span>
+</div>
+<span class="status" id="status">● Ready</span>
+</div>
+
+<div class="chat" id="chat">
+<div class="welcome" id="welcome">
+<h1>Hello, I'm <span>AApt AI</span></h1>
+<p>What can I help you with today?</p>
+</div>
+</div>
+
+<div class="bottom">
+<div class="inputbox">
+<div class="preview" id="preview">
+<img id="previewImg" alt="Preview">
+<button onclick="removeImage()" style="background:none;color:white;border:0">✕</button>
+</div>
+<textarea id="prompt" placeholder="Message AApt AI..."></textarea>
+<div class="actions">
+<label class="imagebtn">＋ Image
+<input type="file" id="image" accept="image/*" hidden>
+</label>
+<button class="send" id="send" onclick="sendMessage()">↑ Send</button>
+</div>
+</div>
+<div class="note">AApt AI can make mistakes. Verify important information.</div>
+</div>
+</main>
+</div>
+
+<script>
+// PASTE YOUR RENDER BACKEND URL HERE
+const API_BASE = "https://YOUR-SERVICE.onrender.com";
+
+let messages=[];
+let chats=[];
+let currentId=Date.now();
+let selectedImage=null;
+let busy=false;
+
+const chat=document.getElementById("chat");
+const promptBox=document.getElementById("prompt");
+const sendBtn=document.getElementById("send");
+
+try{
+chats=JSON.parse(localStorage.getItem("aapt_chats")||"[]");
+}catch(e){chats=[]}
+
+function toggleSidebar(){
+document.getElementById("sidebar").classList.toggle("open");
+}
+
+function saveChat(){
+if(!messages.length)return;
+
+let first=messages[0].content;
+let title=typeof first==="string"?first:
+first.find(x=>x.type==="text")?.text||"New Chat";
+
+let item={id:currentId,title:title.slice(0,35),messages};
+let i=chats.findIndex(x=>x.id===currentId);
+
+if(i>=0)chats[i]=item;
+else chats.unshift(item);
+
+try{
+localStorage.setItem("aapt_chats",JSON.stringify(chats));
+}catch(e){}
+
+renderHistory();
+}
+
+function renderHistory(){
+const h=document.getElementById("history");
+h.innerHTML="";
+
+chats.forEach(c=>{
+let d=document.createElement("div");
+d.textContent=c.title;
+d.onclick=()=>loadChat(c.id);
+h.appendChild(d);
+});
+}
+
+function newChat(){
+if(busy)return;
+saveChat();
+messages=[];
+currentId=Date.now();
+chat.innerHTML='<div class="welcome" id="welcome"><h1>Hello, I\'m <span>AApt AI</span></h1><p>What can I help you with today?</p></div>';
+promptBox.value="";
+removeImage();
+document.getElementById("sidebar").classList.remove("open");
+}
+
+function loadChat(id){
+if(busy)return;
+saveChat();
+
+let c=chats.find(x=>x.id===id);
+if(!c)return;
+
+currentId=id;
+messages=c.messages;
+chat.innerHTML="";
+
+messages.forEach(m=>{
+let text=typeof m.content==="string"?m.content:
+m.content.filter(x=>x.type==="text").map(x=>x.text).join(" ");
+
+addMessage(text,m.role);
+});
+
+document.getElementById("sidebar").classList.remove("open");
+}
+
+function addMessage(text,role){
+let row=document.createElement("div");
+row.className="message";
+
+let avatar=document.createElement("div");
+avatar.className="avatar "+(role==="assistant"?"aiavatar":"");
+avatar.textContent=role==="assistant"?"A":"U";
+
+let content=document.createElement("div");
+content.className="content";
+content.textContent=text;
+
+row.append(avatar,content);
+chat.appendChild(row);
+chat.scrollTop=chat.scrollHeight;
+return content;
+}
+
+document.getElementById("image").onchange=e=>{
+let file=e.target.files[0];
+if(!file)return;
+
+if(!file.type.startsWith("image/")||file.size>5*1024*1024){
+alert("Select an image under 5 MB.");
+e.target.value="";
+return;
+}
+
+let reader=new FileReader();
+reader.onload=()=>{
+selectedImage=reader.result;
+document.getElementById("previewImg").src=selectedImage;
+document.getElementById("preview").style.display="block";
+};
+reader.readAsDataURL(file);
+};
+
+function removeImage(){
+selectedImage=null;
+document.getElementById("preview").style.display="none";
+document.getElementById("image").value="";
+}
+
+async function sendMessage(){
+if(busy)return;
+
+const text=promptBox.value.trim();
+if(!text&&!selectedImage)return;
+
+document.getElementById("welcome")?.remove();
+
+const content=selectedImage?[
+{type:"text",text:text||"What is in this image?"},
+{type:"image_url",image_url:{url:selectedImage}}
+]:text;
+
+let userContent=addMessage(text||"What is in this image?","user");
+
+if(selectedImage){
+let img=document.createElement("img");
+img.src=selectedImage;
+img.alt="Uploaded image";
+userContent.appendChild(document.createElement("br"));
+userContent.appendChild(img);
+}
+
+messages.push({role:"user",content});
+promptBox.value="";
+removeImage();
+
+let ai=addMessage("","assistant");
+busy=true;
+sendBtn.disabled=true;
+sendBtn.textContent="Thinking...";
+document.getElementById("status").textContent="● Thinking...";
+
+let answer="";
+
+try{
+const response=await fetch(`${API_BASE}/api/chat`,{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({messages})
+});
+
+if(!response.ok){
+let error=await response.text();
+try{
+let parsed=JSON.parse(error);
+error=parsed.details||parsed.error||error;
+}catch(e){}
+throw new Error(error);
+}
+
+const reader=response.body.getReader();
+const decoder=new TextDecoder();
+let buffer="";
+
+while(true){
+const {value,done}=await reader.read();
+if(done)break;
+
+buffer+=decoder.decode(value,{stream:true});
+const lines=buffer.split("\n");
+buffer=lines.pop()||"";
+
+for(const line of lines){
+if(!line.startsWith("data:"))continue;
+
+const data=line.slice(5).trim();
+if(!data||data==="[DONE]")continue;
+
+try{
+const json=JSON.parse(data);
+const part=json.choices?.[0]?.delta?.content;
+
+if(typeof part==="string"){
+answer+=part;
+ai.textContent=answer;
+chat.scrollTop=chat.scrollHeight;
+}
+
+if(json.error){
+throw new Error(json.error.message||"AI error");
+}
+}catch(e){
+if(e.message!=="Unexpected end of JSON input" &&
+!e.message.includes("JSON")){
+throw e;
+}
+}
+}
+}
+
+if(!answer)answer="No response received.";
+ai.textContent=answer;
+
+messages.push({role:"assistant",content:answer});
+saveChat();
+
+let copy=document.createElement("button");
+copy.className="copy";
+copy.textContent="Copy";
+copy.onclick=async()=>{
+await navigator.clipboard.writeText(answer);
+copy.textContent="Copied!";
+};
+ai.appendChild(document.createElement("br"));
+ai.appendChild(copy);
+
+document.getElementById("status").textContent="● Ready";
+
+}catch(e){
+ai.textContent="Error: "+e.message;
+document.getElementById("status").textContent="● Connection error";
+}finally{
+busy=false;
+sendBtn.disabled=false;
+sendBtn.textContent="↑ Send";
+promptBox.focus();
+}
+}
+
+promptBox.addEventListener("keydown",e=>{
+if(e.key==="Enter"&&!e.shiftKey){
+e.preventDefault();
+sendMessage();
+}
+});
+
+renderHistory();
+</script>
+</body>
+</html>
